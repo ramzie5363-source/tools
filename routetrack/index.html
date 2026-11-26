@@ -1,0 +1,371 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>RouteTrack – Google Maps route to GPX, Shapefile & GIS</title>
+  <meta name="description" content="Turn a Google Maps route into GPX, Shapefile, GeoJSON, KML or CSV. Runs entirely in your browser.">
+
+  <!-- Google tag (gtag.js) -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-VTCZ2KKJXH"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag('js', new Date());
+    gtag('config', 'G-VTCZ2KKJXH');
+  </script>
+
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='14' fill='none' stroke='%2314b8a6' stroke-width='2.5'/%3E%3Cpath d='M10 21c4 0 2-9 6-9s2 8 6 8' fill='none' stroke='%23f59e0b' stroke-width='2.5' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<div id="introModal" class="modal-overlay">
+  <div class="modal-box">
+    <h3>Welcome to RouteTrack</h3>
+    <p class="modal-sub">Quick intro before you export — helps us know who's using this in the field.</p>
+
+    <label class="modal-label" for="introEmail">Email</label>
+    <input type="email" id="introEmail" placeholder="you@example.org" required>
+
+    <label class="modal-label" for="introLocation">Project location</label>
+    <input type="text" id="introLocation" placeholder="e.g. Taman Negara, Malaysia" required>
+
+    <div class="modal-error" id="introError"></div>
+
+    <button type="button" class="btn btn-primary modal-submit" id="introSubmit">Continue</button>
+    <div class="modal-skip" id="introSkip">Skip for now</div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const POPUP_ENDPOINT_URL = "https://script.google.com/macros/s/AKfycby1ppBq1deC61IbHiI5StxcaDQFK69eUeLqJqDKWWT3i_XYXxbZDDwqV29Njisvcgqn/exec";
+
+  const modal = document.getElementById("introModal");
+  const emailInput = document.getElementById("introEmail");
+  const locInput = document.getElementById("introLocation");
+  const errorBox = document.getElementById("introError");
+  const submitBtn = document.getElementById("introSubmit");
+  const skipLink = document.getElementById("introSkip");
+
+  function closeModal(saveDone) {
+    if (modal) {
+      modal.classList.add("hidden");
+      modal.style.display = "none";
+    }
+    if (saveDone) {
+      try { localStorage.setItem("routetrack_intro_done", "1"); } catch (e) {}
+    }
+  }
+
+  try {
+    if (localStorage.getItem("routetrack_intro_done")) {
+      closeModal(false);
+    }
+  } catch (e) {}
+
+  function isValidEmail(v){
+    return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v);
+  }
+
+  function sendToBackend(email, location){
+    if (!POPUP_ENDPOINT_URL) return;
+    fetch(POPUP_ENDPOINT_URL, {
+      method: "POST",
+      mode: "no-cors",
+      headers: { "Content-Type": "text/plain;charset=utf-8" },
+      body: JSON.stringify({ tool: "RouteTrack", email, location })
+    }).catch(err => console.warn("RouteTrack popup submit failed:", err));
+  }
+
+  function submit(){
+    const email = emailInput.value.trim();
+    const location = locInput.value.trim();
+
+    if (!isValidEmail(email)){
+      errorBox.textContent = "Please enter a valid email.";
+      return;
+    }
+    if (!location){
+      errorBox.textContent = "Please enter a project location.";
+      return;
+    }
+
+    submitBtn.disabled = true;
+    sendToBackend(email, location);
+
+    try {
+      localStorage.setItem("routetrack_user_email", email);
+      localStorage.setItem("routetrack_project_location", location);
+    } catch (e) {}
+
+    closeModal(true);
+  }
+
+  if (submitBtn) submitBtn.addEventListener("click", submit);
+  [emailInput, locInput].forEach(inp => {
+    if (inp) inp.addEventListener("keydown", e => { if (e.key === "Enter") submit(); });
+  });
+  if (skipLink) skipLink.addEventListener("click", () => closeModal(false));
+})();
+</script>
+
+<header class="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="#top" aria-label="RouteTrack home">
+      <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="16" cy="16" r="14" fill="none" stroke="#14b8a6" stroke-width="2.5"/>
+        <circle cx="10" cy="21" r="2.6" fill="#14b8a6"/>
+        <circle cx="22" cy="11" r="2.6" fill="#f59e0b"/>
+        <path d="M10 21c5 0 1-8 6-8h6" fill="none" stroke="#14b8a6" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="1.5 3.5"/>
+      </svg>
+      <span>RouteTrack</span>
+      <span class="brand-tag">ROUTE → GIS</span>
+    </a>
+    <nav class="links" aria-label="Main">
+      <a href="#how">How it works</a>
+      <a href="#convert">Convert</a>
+      <a href="#about">About</a>
+    </nav>
+    <a class="btn btn-primary btn-sm" href="#convert">Open converter</a>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero-wrap">
+    <div class="hero wrap">
+      <div class="hero-copy">
+        <span class="eyebrow">SPATIAL UTILITY · ROUTE EXPORT</span>
+        <h1>Your Google Maps routes, ready for <span class="accent">GIS</span>.</h1>
+        <p class="lead">Fast, accurate route export. Paste a Google Maps directions link, type your stops, or drop a spatial file to instantly get a clean GPX track, Shapefile, GeoJSON, KML or CSV for QGIS, SMART, Google Earth or your GPS. No installation required.</p>
+        <div class="cta">
+          <a class="btn btn-primary" href="#convert">Open converter</a>
+          <a class="link-strong" href="#how">See how it works <span class="chev">⌄</span></a>
+        </div>
+      </div>
+
+      <div class="hero-art" aria-hidden="true">
+        <svg viewBox="0 0 420 290" width="100%" role="img">
+          <path class="route-path" d="M68,200 C135,175 160,125 205,152 S285,115 335,75" fill="none" stroke="#14b8a6" stroke-width="2.4" stroke-dasharray="4 8" stroke-linecap="round"/>
+
+          <g class="gpx-card-float" transform="translate(65,190)">
+            <rect x="-46" y="-30" width="92" height="64" rx="10" fill="#111b29" stroke="#2d4261"/>
+            <rect x="-30" y="-14" width="60" height="32" rx="5" fill="rgba(56, 189, 248, 0.14)"/>
+            <text x="0" y="6" text-anchor="middle" font-family="JetBrains Mono,monospace" font-size="11" font-weight="700" fill="#38bdf8">GPX / SHP</text>
+          </g>
+
+          <g class="pin-float" transform="translate(342,64)">
+            <path d="M0 -34c-16 0-27 12-27 25 0 19 27 42 27 42s27-23 27-42c0-13-11-25-27-25z" fill="#f59e0b"/>
+            <circle cx="0" cy="-9" r="8.5" fill="#0b131e"/>
+          </g>
+
+          <g class="check-pulse" transform="translate(310,205)">
+            <circle r="24" fill="rgba(20, 184, 166, 0.16)" stroke="rgba(20, 184, 166, 0.35)"/>
+            <path d="M-9,1 L-2,8 L11,-7" fill="none" stroke="#14b8a6" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+          </g>
+        </svg>
+        <div class="dot" style="width:9px;height:9px;background:#38bdf8;top:28px;left:165px;animation-delay:0.4s;"></div>
+        <div class="dot" style="width:7px;height:7px;background:#f59e0b;top:245px;left:145px;animation-delay:1.2s;"></div>
+        <div class="dot" style="width:6px;height:6px;background:#14b8a6;top:62px;left:72px;animation-delay:2.1s;"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap section" id="how">
+    <h2>How it works</h2>
+    <p class="sub">Four streamlined steps from Google Maps directions to GIS-ready layers</p>
+    <div class="steps">
+      <article class="step-card">
+        <div class="ico ico-blue"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></svg></div>
+        <h3>1. Add your route</h3>
+        <p>Paste a Google Maps directions link, type your start/stops, or drop a KML / GPX / GeoJSON file.</p>
+      </article>
+      <article class="step-card">
+        <div class="ico ico-amber"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="14" rx="2"/><path d="M4 10h16M10 10v9"/></svg></div>
+        <h3>2. Build the route</h3>
+        <p>Stops are located and joined by a road-following line, with Google or OpenStreetMap routing.</p>
+      </article>
+      <article class="step-card">
+        <div class="ico ico-green"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.6 5.6l1.8 1.8M16.6 16.6l1.8 1.8M18.4 5.6l-1.8 1.8M7.4 16.6l-1.8 1.8"/></svg></div>
+        <h3>3. Check the preview</h3>
+        <p>See the line on a map, with distance, duration and stops, before you export anything.</p>
+      </article>
+      <article class="step-card">
+        <div class="ico ico-blue"><svg viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/></svg></div>
+        <h3>4. Download</h3>
+        <p>GPX, Shapefile (.zip), GeoJSON, KML or CSV – one at a time or all together.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="wrap section" id="convert">
+    <div class="panel">
+      <div class="panel-head">
+        <h2>Convert a route</h2>
+        <span class="pill" id="status" aria-live="polite">No route yet</span>
+      </div>
+
+      <!-- 1 -->
+      <div class="block">
+        <div class="block-title"><span class="num">1</span>Add your route</div>
+        <div class="tabs" role="tablist">
+          <button type="button" role="tab" class="tab on" data-tab="link" aria-selected="true">Google Maps link</button>
+          <button type="button" role="tab" class="tab" data-tab="stops" aria-selected="false">Type stops</button>
+          <button type="button" role="tab" class="tab" data-tab="file" aria-selected="false">Upload file</button>
+        </div>
+
+        <div class="tabpane" id="pane-link">
+          <label class="lbl" for="link">Directions link</label>
+          <input id="link" type="url" placeholder="https://www.google.com/maps/dir/Kuala+Lumpur/Ipoh/Penang/…" autocomplete="off">
+          <p class="hint">In Google Maps: choose <b>Directions</b>, add your start, stops and end, then copy the address from the browser’s address bar. Short <code>maps.app.goo.gl</code> links must be opened first so you can copy the long address.</p>
+        </div>
+        <div class="tabpane" id="pane-stops" hidden>
+          <label class="lbl" for="stops">Stops – one per line (address, place or <code>lat, lon</code>)</label>
+          <textarea id="stops" rows="4" placeholder="Kuala Lumpur
+Ipoh
+3.8077, 103.3260"></textarea>
+        </div>
+        <div class="tabpane" id="pane-file" hidden>
+          <label class="drop" id="drop" for="file">
+            <input id="file" type="file" accept=".kml,.kmz,.gpx,.geojson,.json" hidden>
+            <svg viewBox="0 0 24 24" width="26" height="26"><path d="M12 16V5M7.5 9.5 12 5l4.5 4.5M5 19h14"/></svg>
+            <strong>Drop a file here or click to browse</strong>
+            <span>KML, KMZ (e.g. exported from Google My Maps), GPX or GeoJSON</span>
+          </label>
+        </div>
+
+        <div id="routeOpts">
+          <div class="grid2">
+            <div>
+              <label class="lbl" for="mode">Travel mode</label>
+              <select id="mode"><option value="drive">Driving</option><option value="walk">Walking</option><option value="bike">Cycling</option></select>
+            </div>
+            <div>
+              <label class="lbl" for="rname">Route name (optional)</label>
+              <input id="rname" type="text" placeholder="Auto from first and last stop">
+            </div>
+          </div>
+          <details class="adv">
+            <summary>Use Google routing (optional API key)</summary>
+            <p class="hint">Without a key the line is calculated with OpenStreetMap routing between your stops – very close to Google’s, but not always identical. With a Google Maps Platform key that has the <b>Routes API</b> enabled, the line comes from Google itself.</p>
+            <input id="apikey" type="password" placeholder="Google API key" autocomplete="off" spellcheck="false">
+            <label class="check"><input type="checkbox" id="rememberKey"> Remember on this device (stored only in this browser)</label>
+          </details>
+        </div>
+
+        <div class="actions">
+          <button class="btn btn-primary" id="go" type="button">Get route</button>
+          <span class="muted" id="goNote"></span>
+        </div>
+        <div class="alert" id="alert" role="alert" hidden></div>
+      </div>
+
+      <!-- 2 -->
+      <div class="block" id="blockPreview">
+        <div class="block-title"><span class="num">2</span>Preview</div>
+        <div class="stats" id="stats"><div class="stat empty">Your route will appear here once calculated.</div></div>
+        <div id="map" aria-label="Route preview map"></div>
+      </div>
+
+      <!-- 3 -->
+      <div class="block" id="blockExport">
+        <div class="block-title"><span class="num">3</span>Download</div>
+        <details class="adv open-adv" id="timeBox">
+          <summary>GPX / CSV timestamps (optional)</summary>
+          <p class="hint">Some tools (e.g. SMART) need a time on every track point. Set a start time and points are timed along the route using its duration.</p>
+          <label class="check"><input type="checkbox" id="useTime"> Add timestamps, starting at</label>
+          <input id="startTime" type="datetime-local">
+        </details>
+        <div class="formats" id="formats">
+          <div class="fmt"><div class="ico ico-blue sm"><b>GPX</b></div><div class="fmt-t"><strong>GPX track</strong><span>.gpx · GPS devices, SMART, Garmin, Strava</span></div><button type="button" class="btn btn-ghost" data-fmt="gpx" disabled>Download</button></div>
+          <div class="fmt"><div class="ico ico-blue sm"><b>RTE</b></div><div class="fmt-t"><strong>GPX route</strong><span>.gpx · route points for navigation apps</span></div><button type="button" class="btn btn-ghost" data-fmt="gpxr" disabled>Download</button></div>
+          <div class="fmt"><div class="ico ico-amber sm"><b>SHP</b></div><div class="fmt-t"><strong>Shapefile</strong><span>.zip · line + stops, WGS 84 – QGIS, ArcGIS</span></div><button type="button" class="btn btn-ghost" data-fmt="shp" disabled>Download</button></div>
+          <div class="fmt"><div class="ico ico-green sm"><b>{ }</b></div><div class="fmt-t"><strong>GeoJSON</strong><span>.geojson · web maps, QGIS, geopandas</span></div><button type="button" class="btn btn-ghost" data-fmt="geojson" disabled>Download</button></div>
+          <div class="fmt"><div class="ico ico-green sm"><b>KML</b></div><div class="fmt-t"><strong>KML</strong><span>.kml · Google Earth, My Maps</span></div><button type="button" class="btn btn-ghost" data-fmt="kml" disabled>Download</button></div>
+          <div class="fmt"><div class="ico ico-amber sm"><b>CSV</b></div><div class="fmt-t"><strong>CSV points</strong><span>.csv · seq, lon, lat, distance</span></div><button type="button" class="btn btn-ghost" data-fmt="csv" disabled>Download</button></div>
+        </div>
+        <div class="actions"><button class="btn btn-primary" id="all" type="button" disabled>Download all (.zip)</button></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Support Band -->
+  <section class="wrap section" style="padding-top: 24px;">
+    <div class="support-band">
+      <svg class="support-icon" viewBox="0 0 64 64" fill="none">
+        <path d="M14 24h30v16a10 10 0 01-10 10H24a10 10 0 01-10-10V24z" fill="#f59e0b" stroke="#f1f5f9" stroke-width="2.2"/>
+        <path d="M44 28h4a7 7 0 010 14h-4" fill="none" stroke="#f1f5f9" stroke-width="2.2"/>
+        <path d="M18 24c-1-4 2-5 1-9M27 24c-1-4 2-5 1-9M36 24c-1-4 2-5 1-9" stroke="#14b8a6" stroke-width="2.2" stroke-linecap="round"/>
+      </svg>
+      <div class="support-copy">
+        <h2>Buy Me A Coffee</h2>
+        <p>This route converter is free to use and built in spare time. A coffee helps keep spatial utilities maintained for conservation and field teams.</p>
+        <div class="support-tags">
+          <span>One-click support</span>
+          <span>No account needed</span>
+        </div>
+      </div>
+      <a class="support-cta" href="https://www.buymeacoffee.com/ramzie" target="_blank" rel="noopener">
+        ☕ Buy me a coffee
+      </a>
+    </div>
+  </section>
+
+  <!-- About Section -->
+  <section class="wrap section" id="about" style="padding-bottom: 52px;">
+    <div class="about">
+      <div class="note"><h3>Private by design</h3><p>Conversion happens in your browser. Files are never uploaded. Only your stops are sent to the routing and geocoding service (OpenStreetMap, or Google if you add a key). A key is kept in your browser only if you tick “Remember”.</p></div>
+      <div class="note"><h3>About accuracy</h3><p>Google doesn’t offer a free route download, so the line is rebuilt between your stops. Add a Google key for Google’s own geometry. Check the preview before using it for survey or patrol records.</p></div>
+      <div class="note"><h3>Other formats</h3><p>Need GeoPackage, DXF or something else? Open the GeoJSON or Shapefile in QGIS and use <i>Export → Save Features As…</i>.</p></div>
+    </div>
+
+    <div class="about-banner">
+      <div class="avatar">RR</div>
+      <div class="about-text">
+        <h3>Ramzie Rosli</h3>
+        <div class="role">CONSERVATION TECH ENTHUSIAST</div>
+        <p>Built as a personal project to streamline field and conservation GIS workflows—turning Google Maps patrol routes and directions directly into Shapefiles, GeoJSON, and SMART-ready GPX tracks.</p>
+        <div class="about-links">
+          <a class="contact" href="mailto:ramzierosli14@gmail.com">ramzierosli14@gmail.com</a>
+          <a class="linkedin-btn" href="https://www.linkedin.com/in/ramzie-rosli/" target="_blank" rel="noopener noreferrer">
+            <svg viewBox="0 0 24 24" aria-hidden="true" width="14" height="14">
+              <path fill="currentColor" d="M19 3a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h14m-.5 15.5v-5.3a3.26 3.26 0 0 0-3.26-3.26c-.85 0-1.84.52-2.28 1.3v-1.11h-2.79v8.37h2.79v-4.93c0-.77.62-1.4 1.39-1.4a1.4 1.4 0 0 1 1.4 1.4v4.93h2.75M6.46 10.9v8.37H9.25V10.9H6.46M7.86 6.74a1.45 1.45 0 1 0 0 2.9 1.45 1.45 0 0 0 0-2.9z"/>
+            </svg>
+            <span>LinkedIn</span>
+          </a>
+        </div>
+      </div>
+    </div>
+
+    <p class="fine">Map data © OpenStreetMap contributors. Google Maps and Google Maps Platform are trademarks of Google LLC; RouteTrack is an independent tool. If you use a Google key, Google’s terms of service apply to the data you export.</p>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="wrap">Built independently for community support · Free for all conservationists</div>
+</footer>
+
+<script data-name="BMC-Widget"
+        data-cfasync="false"
+        src="https://cdnjs.cloudflare.com/ajax/libs/buymeacoffee.com/1.0.0/widget.prod.min.js"
+        data-id="ramzie"
+        data-description="Support me on Buy me a coffee!"
+        data-message="Thank you for visiting! Support this free tool."
+        data-color="#14b8a6"
+        data-position="Right"
+        data-x_margin="18"
+        data-y_margin="18">
+</script>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+<script src="parsers.js"></script>
+<script src="exporters.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
